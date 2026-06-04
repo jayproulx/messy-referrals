@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full bg-slate-50">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Messy Referrals — AI Processing Demo</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .spinning { animation: spin 1s linear infinite; display: inline-block; }
+    pre { tab-size: 4; }
+  </style>
+</head>
+<body class="h-full flex flex-col" style="font-family:system-ui,-apple-system,sans-serif;">
+
+<!-- ── Header ──────────────────────────────────────────────────────────── -->
+<header class="flex-shrink-0 bg-slate-900 text-white px-5 py-3 flex items-center justify-between">
+  <div>
+    <div class="font-semibold text-base tracking-tight">🏥 Messy Referrals</div>
+    <div class="text-xs text-slate-400 mt-0.5">AI-assisted triage for unstructured healthcare referrals</div>
+  </div>
+  <div class="text-right text-xs text-slate-500 hidden sm:block">
+    <div class="text-slate-300 font-medium">Extract · Enrich · Decide</div>
+    <div>Powered by Claude</div>
+  </div>
+</header>
+
+<!-- ── Layout ──────────────────────────────────────────────────────────── -->
+<div class="flex-1 flex overflow-hidden">
+
+  <!-- Sidebar ─────────────────────────────────────────────────────────── -->
+  <aside class="w-60 flex-shrink-0 bg-white border-r border-slate-200 flex flex-col overflow-hidden">
+    <div class="px-4 py-3 border-b border-slate-100 flex-shrink-0">
+      <div class="text-xs font-semibold text-slate-500 uppercase tracking-wider">Samples</div>
+      <div class="text-xs text-slate-400 mt-0.5">Click any to process</div>
+    </div>
+    <div id="sample-list" class="flex-1 overflow-y-auto divide-y divide-slate-50"></div>
+    <div class="border-t border-slate-100 px-4 py-3 flex-shrink-0 bg-slate-50">
+      <p class="text-xs text-slate-500 leading-relaxed">
+        <strong class="text-slate-600">Samples 2 &amp; 5</strong> contain deliberate
+        OCR noise — watch the AI handle it.
+      </p>
+    </div>
+  </aside>
+
+  <!-- Main ────────────────────────────────────────────────────────────── -->
+  <main class="flex-1 overflow-y-auto" id="main-scroll">
+
+    <!-- Empty state -->
+    <div id="empty-state" class="h-full flex items-center justify-center p-8">
+      <div class="text-center max-w-xs">
+        <div class="text-5xl mb-4">📋</div>
+        <div class="text-base font-semibold text-slate-700 mb-2">Select a referral to begin</div>
+        <p class="text-sm text-slate-500 leading-relaxed">
+          Pick one of the five samples on the left. Watch Claude extract clinical data,
+          look up the patient in Epic, and recommend what to do — step by step, live.
+        </p>
+      </div>
+    </div>
+
+    <!-- Processing view (hidden until sample selected) -->
+    <div id="processing-view" class="hidden p-5 space-y-4 max-w-3xl">
+
+      <!-- Document card -->
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="flex items-center gap-3 px-4 py-2.5 bg-amber-50 border-b border-amber-100">
+          <span id="src-badge" class="text-xs font-semibold px-2 py-0.5 rounded-full"></span>
+          <span class="text-sm font-medium text-amber-900">Original Document</span>
+          <span class="ml-auto text-xs text-amber-600 opacity-70">raw — unmodified</span>
+        </div>
+        <pre id="raw-doc" class="p-4 text-xs font-mono text-slate-700 whitespace-pre-wrap leading-relaxed bg-white"></pre>
+        <!-- LLM-as-OCR callout (shown for fax samples) -->
+        <div id="ocr-tip" class="hidden px-4 py-2.5 bg-sky-50 border-t border-sky-100">
+          <p class="text-xs text-sky-800 leading-relaxed">
+            <strong>💡 Skip the OCR engine entirely.</strong>
+            In production, pass the fax image directly to Claude's vision API.
+            Because the model understands <em>what</em> it is reading — a medical referral — it
+            interprets ambiguous characters from context and produces cleaner output than
+            any standalone OCR pipeline.
+          </p>
+        </div>
+      </div>
+
+      <!-- Pipeline steps -->
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="px-4 py-3 border-b border-slate-100">
+          <div class="text-sm font-semibold text-slate-700">AI Processing Pipeline</div>
+        </div>
+        <div class="divide-y divide-slate-100">
+
+          <!-- Step 1 -->
+          <div id="step-1" class="p-4">
+            <div class="flex items-start gap-3">
+              <div id="ic-1" class="w-7 h-7 rounded-full bg-slate-100 flex items-center justify-center text-xs font-bold text-slate-400 flex-shrink-0 mt-0.5">1</div>
+              <div class="flex-1 min-w-0">
+                <div class="flex items-center">
+                  <span class="text-sm font-semibold text-slate-800">Step 1 — Extract</span>
+                  <span id="bd-1" class="ml-auto text-xs text-slate-400">Waiting</span>
+                </div>
+                <p class="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                  Claude calls a <strong>typed tool</strong> to pull structured fields from the raw document —
+                  patient name, health card, urgency, safety flags, and more — correcting OCR noise
+                  and clinical shorthand along the way.
+                </p>
+                <div id="res-1" class="hidden mt-3"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Step 2 -->
+          <div id="step-2" class="p-4 opacity-40">
+            <div class="flex items-start gap-3">
+              <div id="ic-2" class="w-7 h-7 rounded-full bg-slate-100 flex items-center justify-center text-xs font-bold text-slate-400 flex-shrink-0 mt-0.5">2</div>
+              <div class="flex-1 min-w-0">
+                <div class="flex items-center">
+                  <span class="text-sm font-semibold text-slate-800">Step 2 — Enrich</span>
+                  <span id="bd-2" class="ml-auto text-xs text-slate-400">Waiting</span>
+                </div>
+                <p class="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                  Health card number → Epic patient record, visit history, and open referrals.
+                  CPSO number → registered provider verification.
+                </p>
+                <div id="res-2" class="hidden mt-3"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Step 3 -->
+          <div id="step-3" class="p-4 opacity-40">
+            <div class="flex items-start gap-3">
+              <div id="ic-3" class="w-7 h-7 rounded-full bg-slate-100 flex items-center justify-center text-xs font-bold text-slate-400 flex-shrink-0 mt-0.5">3</div>
+              <div class="flex-1 min-w-0">
+                <div class="flex items-center">
+                  <span class="text-sm font-semibold text-slate-800">Step 3 — Decide</span>
+                  <span id="bd-3" class="ml-auto text-xs text-slate-400">Waiting</span>
+                </div>
+                <p class="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                  Claude reviews the extraction, Epic context, and the team's <strong>service catalog</strong>
+                  (age range, in-scope list, urgency thresholds) to choose a disposition with a
+                  plain-language rationale and concrete next steps.
+                </p>
+                <div id="res-3" class="hidden mt-3"></div>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- Action panel (revealed after Step 3) -->
+      <div id="action-panel" class="hidden bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div id="ap-header" class="px-4 py-3 border-b flex items-center gap-2">
+          <span id="ap-title" class="text-sm font-semibold text-slate-800"></span>
+        </div>
+        <div id="ap-body" class="p-4 space-y-5"></div>
+      </div>
+
+    </div><!-- /processing-view -->
+  </main>
+</div>
+
+<script>
+'use strict';
+
+// ── Config ───────────────────────────────────────────────────────────────────
+
+const SRC = {
+  web_form: { label:'WEB FORM', cls:'bg-blue-100 text-blue-800' },
+  fax_ocr:  { label:'FAX / OCR', cls:'bg-orange-100 text-orange-800' },
+  email:    { label:'EMAIL',    cls:'bg-purple-100 text-purple-800' },
+};
+
+const DISP = {
+  DO_IT_URGENT:  { icon:'🚨', label:'DO IT — URGENT',  hdr:'bg-red-50 border-red-200',         badge:'bg-red-100 text-red-700' },
+  DO_IT_ROUTINE: { icon:'✅', label:'DO IT — ROUTINE', hdr:'bg-emerald-50 border-emerald-200',  badge:'bg-emerald-100 text-emerald-700' },
+  DELEGATE:      { icon:'↗',  label:'DELEGATE',         hdr:'bg-amber-50 border-amber-200',      badge:'bg-amber-100 text-amber-700' },
+  DELETE:        { icon:'🗑', label:'DELETE',            hdr:'bg-slate-50 border-slate-200',      badge:'bg-slate-100 text-slate-600' },
+};
+
+// ── State ─────────────────────────────────────────────────────────────────────
+
+let samples = [], es = null;
+let ctx = {};   // accumulated SSE data: ctx.extracted, ctx.patient, ctx.provider
+
+// ── Boot ──────────────────────────────────────────────────────────────────────
+
+(async () => {
+  const r = await fetch('/api/samples');
+  samples = await r.json();
+  renderSidebar();
+})();
+
+// ── Sidebar ───────────────────────────────────────────────────────────────────
+
+function renderSidebar() {
+  document.getElementById('sample-list').innerHTML = samples.map((s, i) => {
+    const src = SRC[s.source_type] || { label: s.source_type.toUpperCase(), cls:'bg-slate-100 text-slate-600' };
+    return `
+      <button onclick="pick(${i})" id="sb${i}"
+        class="w-full text-left px-4 py-3 hover:bg-slate-50 transition-colors border-l-2 border-transparent">
+        <span class="text-xs font-semibold px-1.5 py-0.5 rounded-full ${src.cls}">${src.label}</span>
+        <div class="mt-1.5 text-xs text-slate-600 leading-snug">${esc(s.description)}</div>
+      </button>`;
+  }).join('');
+}
+
+// ── Pick a sample ─────────────────────────────────────────────────────────────
+
+function pick(id) {
+  // Sidebar highlight
+  samples.forEach((_, i) => {
+    const b = document.getElementById(`sb${i}`);
+    b.classList.toggle('bg-sky-50',         i === id);
+    b.classList.toggle('border-sky-500',    i === id);
+    b.classList.toggle('border-transparent',i !== id);
+  });
+
+  if (es) { es.close(); es = null; }
+  ctx = {};
+
+  // Show document
+  const s = samples[id];
+  document.getElementById('empty-state').classList.add('hidden');
+  document.getElementById('processing-view').classList.remove('hidden');
+  document.getElementById('raw-doc').textContent = s.raw_text;
+
+  const badge = document.getElementById('src-badge');
+  const src   = SRC[s.source_type] || { label: s.source_type.toUpperCase(), cls:'bg-slate-100 text-slate-600' };
+  badge.textContent = src.label;
+  badge.className   = `text-xs font-semibold px-2 py-0.5 rounded-full ${src.cls}`;
+
+  // OCR tip for fax samples
+  document.getElementById('ocr-tip').classList.toggle('hidden', s.source_type !== 'fax_ocr');
+
+  // Reset steps + action panel
+  [1,2,3].forEach(resetStep);
+  document.getElementById('action-panel').classList.add('hidden');
+  document.getElementById('main-scroll').scrollTo({ top: 0 });
+
+  // Stream
+  es = new EventSource(`/api/process/${id}`);
+  es.onmessage = e => onEvent(JSON.parse(e.data));
+  es.onerror   = () => es.close();
+}
+
+// ── SSE handler ───────────────────────────────────────────────────────────────
+
+function onEvent(ev) {
+  if (ev.step === 1) {
+    if (ev.status === 'running') markRunning(1);
+    else if (ev.status === 'done') { ctx.extracted = ev.data; markDone(1, renderExtracted(ev.data)); }
+  } else if (ev.step === 2) {
+    if (ev.status === 'running') markRunning(2);
+    else if (ev.status === 'done') {
+      ctx.patient  = ev.patient;
+      ctx.provider = ev.provider;
+      markDone(2, renderEpic(ev.patient, ev.provider));
+    }
+  } else if (ev.step === 3) {
+    if (ev.status === 'running') markRunning(3);
+    else if (ev.status === 'done') { markDone(3, renderDecision(ev)); showActions(ev); }
+  } else if (ev.step === 'error') {
+    console.error('Pipeline error:', ev.message);
+  } else if (ev.step === 'complete') {
+    if (es) { es.close(); es = null; }
+  }
+}
+
+// ── Step state ────────────────────────────────────────────────────────────────
+
+function resetStep(n) {
+  const ic = document.getElementById(`ic-${n}`);
+  ic.textContent = n;
+  ic.className = 'w-7 h-7 rounded-full bg-slate-100 flex items-center justify-center text-xs font-bold text-slate-400 flex-shrink-0 mt-0.5';
+  setBadge(n, 'Waiting', 'text-slate-400');
+  const r = document.getElementById(`res-${n}`); r.classList.add('hidden'); r.innerHTML = '';
+  if (n > 1) document.getElementById(`step-${n}`).classList.add('opacity-40');
+}
+
+function markRunning(n) {
+  document.getElementById(`step-${n}`).classList.remove('opacity-40');
+  const ic = document.getElementById(`ic-${n}`);
+  ic.innerHTML = `<svg class="spinning w-4 h-4 text-sky-500" fill="none" viewBox="0 0 24 24">
+    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/>
+    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
+  </svg>`;
+  ic.className = 'w-7 h-7 rounded-full bg-sky-50 flex items-center justify-center flex-shrink-0 mt-0.5';
+  setBadge(n, 'Running…', 'text-sky-500 font-medium');
+}
+
+function markDone(n, html) {
+  const ic = document.getElementById(`ic-${n}`);
+  ic.textContent = '✓';
+  ic.className = 'w-7 h-7 rounded-full bg-emerald-100 flex items-center justify-center text-xs font-bold text-emerald-600 flex-shrink-0 mt-0.5';
+  setBadge(n, 'Done', 'text-emerald-600 font-medium');
+  const r = document.getElementById(`res-${n}`); r.innerHTML = html; r.classList.remove('hidden');
+}
+
+function setBadge(n, text, cls) {
+  const b = document.getElementById(`bd-${n}`); b.textContent = text; b.className = `ml-auto text-xs ${cls}`;
+}
+
+// ── Step result renderers ─────────────────────────────────────────────────────
+
+function kv(label, val) {
+  if (val == null || val === '') return '';
+  return `<div class="flex gap-2 min-w-0">
+    <span class="text-slate-500 flex-shrink-0">${label}</span>
+    <span class="font-medium text-slate-800 break-words">${esc(String(val))}</span>
+  </div>`;
+}
+
+function renderExtracted(d) {
+  const meds = d.current_medications?.length ? d.current_medications.join(', ') : null;
+  const patient = d.patient_name
+    ? (d.patient_age ? `${d.patient_name}, age ${d.patient_age}` : d.patient_name)
+    : null;
+  const safety = d.safety_concerns
+    ? `<div class="mb-2 inline-flex items-center gap-1 text-xs font-semibold bg-red-100 text-red-700 px-2 py-0.5 rounded-full">⚠ Safety concern flagged</div>`
+    : '';
+  return `<div class="bg-slate-50 rounded-lg p-3 text-xs space-y-1 text-slate-700">
+    ${safety}
+    ${kv('Patient',    patient)}
+    ${kv('Health Card', d.health_card_number)}
+    ${kv('Referred by', d.referring_provider_name)}
+    ${kv('Urgency',    d.urgency)}
+    ${kv('Reason',     d.reason_for_referral)}
+    ${d.clinical_notes ? kv('Clinical notes', d.clinical_notes) : ''}
+    ${meds ? kv('Medications', meds) : ''}
+  </div>`;
+}
+
+function renderEpic(patient, provider) {
+  let h = '<div class="bg-slate-50 rounded-lg p-3 text-xs space-y-2 text-slate-700">';
+  if (patient) {
+    h += `<div><span class="font-semibold text-emerald-700">Patient found</span>
+           <span class="text-slate-500"> — MRN: ${esc(patient.mrn)}</span></div>`;
+    (patient.open_referrals || []).forEach(r => {
+      h += `<div class="flex items-start gap-1.5 bg-amber-50 border border-amber-200 rounded px-2 py-1.5 text-amber-800">
+        <span class="flex-shrink-0">⚠</span>
+        <span>Open referral <strong>${esc(r.referral_id)}</strong> — ${esc(r.reason)} [${esc(r.status)}]</span>
+      </div>`;
+    });
+    if (patient.medications?.length) {
+      h += kv('Medications on file', patient.medications.join(', '));
+    }
+  } else {
+    h += `<div class="text-slate-500">Patient not found in Epic — new registration required</div>`;
+  }
+  h += '<div class="border-t border-slate-200 pt-2 mt-1">';
+  if (provider) {
+    h += `<div><span class="font-semibold text-emerald-700">Provider verified</span>
+           <span class="text-slate-500"> — ${esc(provider.name)} · ${esc(provider.practice)} [${esc(provider.status)}]</span></div>`;
+  } else {
+    h += `<div class="text-slate-500">Provider not found in Epic</div>`;
+  }
+  return h + '</div></div>';
+}
+
+function renderDecision(d) {
+  const cfg  = DISP[d.disposition] || DISP.DELETE;
+  const items = (d.action_items || []).map(a => `<li>${esc(a)}</li>`).join('');
+  return `<div class="rounded-lg border p-3 text-xs ${cfg.hdr}">
+    <div class="flex items-center gap-2 mb-1">
+      <span class="text-base">${cfg.icon}</span>
+      <span class="text-sm font-bold text-slate-800">${cfg.label}</span>
+    </div>
+    ${d.delegate_to ? `<div class="text-slate-600 mb-1">Forward to: <strong>${esc(d.delegate_to)}</strong></div>` : ''}
+    <p class="text-slate-700 leading-relaxed mt-1">${esc(d.rationale)}</p>
+    ${items ? `<ul class="mt-2 list-disc list-inside space-y-0.5 text-slate-600">${items}</ul>` : ''}
+  </div>`;
+}
+
+// ── Action panel ──────────────────────────────────────────────────────────────
+
+function showActions(d) {
+  const cfg = DISP[d.disposition] || DISP.DELETE;
+
+  document.getElementById('ap-header').className = `px-4 py-3 border-b flex items-center gap-2 ${cfg.hdr}`;
+  document.getElementById('ap-title').innerHTML  =
+    `<span class="text-base">${cfg.icon}</span> Next Steps — ${cfg.label}`;
+
+  // Contact: pull phone from Epic records (preferred) then fallback to extracted fields
+  const ptPhone  = ctx.patient?.phone;
+  const prvPhone = ctx.provider?.phone || ctx.extracted?.referring_provider_phone;
+  const ptName   = ctx.patient?.name   || ctx.extracted?.patient_name   || 'Patient';
+  const prvName  = ctx.provider?.name  || ctx.extracted?.referring_provider_name || 'Referring Physician';
+
+  let contacts = '';
+  if (ptPhone)  contacts += telLink(ptPhone,  `📞 Call ${ptName}`);
+  if (prvPhone) contacts += telLink(prvPhone, `📞 Call ${prvName}`);
+
+  let extras = '';
+  if (d.duplicate_of) {
+    extras += `<div class="text-xs bg-slate-50 border border-slate-200 rounded px-3 py-2 text-slate-600">
+      ℹ Duplicate of: <strong>${esc(d.duplicate_of)}</strong>
+    </div>`;
+  }
+  if (d.delegate_to) {
+    extras += `<div class="text-xs bg-amber-50 border border-amber-200 rounded px-3 py-2 text-amber-800">
+      ↗ Route to: <strong>${esc(d.delegate_to)}</strong>
+    </div>`;
+  }
+
+  document.getElementById('ap-body').innerHTML = `
+    ${contacts ? blk('Contact', `<div class="flex flex-wrap gap-2">${contacts}</div>`) : ''}
+    ${blk('Epic Actions <span class="font-normal text-xs text-slate-400 normal-case">(demo — not connected)</span>',
+      `<div class="flex flex-wrap gap-2">${epicBtns(d.disposition)}</div>`)}
+    ${extras}
+  `;
+
+  document.getElementById('action-panel').classList.remove('hidden');
+  setTimeout(() => document.getElementById('action-panel')
+    .scrollIntoView({ behavior:'smooth', block:'nearest' }), 80);
+}
+
+function blk(label, content) {
+  return `<div>
+    <div class="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">${label}</div>
+    ${content}
+  </div>`;
+}
+
+function telLink(phone, label) {
+  return `<a href="tel:${esc(phone)}"
+    class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm bg-sky-50 text-sky-700
+           hover:bg-sky-100 transition-colors font-medium border border-sky-200">
+    ${esc(label)}
+  </a>`;
+}
+
+// Disabled Epic buttons — show the workflow without requiring a live Epic connection
+function epicBtn(label, cls) {
+  return `<button disabled title="Epic integration — not connected in this demo"
+    class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium
+           opacity-75 cursor-default ${cls}">${esc(label)}</button>`;
+}
+
+function epicBtns(disposition) {
+  switch (disposition) {
+    case 'DO_IT_URGENT':
+      return epicBtn('🏥 Schedule Urgent Appointment', 'bg-red-600 text-white')
+           + epicBtn('🚨 Add Safety Flag',             'bg-red-100 text-red-700')
+           + epicBtn('📋 Create Referral Order',       'bg-red-50 text-red-600 border border-red-200');
+    case 'DO_IT_ROUTINE':
+      return epicBtn('📋 Add to Waitlist',      'bg-emerald-600 text-white')
+           + epicBtn('✉ Send Intake Package',  'bg-emerald-100 text-emerald-700')
+           + epicBtn('📂 Create Referral Order','bg-emerald-50 text-emerald-600 border border-emerald-200');
+    case 'DELEGATE':
+      return epicBtn('↗ Forward Referral',            'bg-amber-500 text-white')
+           + epicBtn('✉ Notify Referring Physician',  'bg-amber-100 text-amber-700')
+           + epicBtn('📁 Archive Original',           'bg-amber-50 text-amber-600 border border-amber-200');
+    default: // DELETE
+      return epicBtn('📁 Archive Referral',         'bg-slate-600 text-white')
+           + epicBtn('✉ Return to Sender',         'bg-slate-100 text-slate-600')
+           + epicBtn('🗑 Delete',                  'bg-slate-50 text-slate-500 border border-slate-200');
+  }
+}
+
+// ── Utility ───────────────────────────────────────────────────────────────────
+
+function esc(s) {
+  return String(s)
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+</script>
+</body>
+</html>

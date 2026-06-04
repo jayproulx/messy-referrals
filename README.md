@@ -2,83 +2,64 @@
 
 > A demonstration of AI-assisted healthcare referral processing using the Anthropic API and a mock Epic EHR integration.
 
-Healthcare organizations receive referrals through many channels — web forms, faxes, emails — each arriving in a different format with varying levels of completeness.  Staff spend significant time manually reading each one, looking up the patient record, and routing it to the right place.
+Healthcare organizations receive referrals through many channels — web forms, faxes, emails — each arriving in a different format with varying completeness.  Staff spend significant time manually reading each one, looking up the patient record, and routing it to the right place.
 
-This demo shows how generative AI can automate that workflow in three clear steps.
+This demo shows how generative AI can automate that workflow in three clear steps, and presents the result as an actionable web UI with direct links for phone calls, email, and Epic workflow actions.
 
 ---
 
 ## How It Works
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│                      INCOMING REFERRAL                       │
-│          (fax OCR  /  web form  /  email narrative)          │
-└──────────────────────────┬──────────────────────────────────┘
-                           │  raw, unstructured text
-                           ▼
-┌─────────────────────────────────────────────────────────────┐
-│                  STEP 1 — EXTRACT                            │
-│                      Claude (AI)                             │
-│                                                              │
-│  Reads the messy text and calls a structured tool to return  │
-│  typed JSON fields: patient name, date of birth, health card │
-│  number, reason for referral, urgency, safety concerns, etc. │
-│  Automatically corrects OCR artefacts and abbreviations.     │
-└──────────────────────────┬──────────────────────────────────┘
-                           │  structured fields
-                           ▼
-┌─────────────────────────────────────────────────────────────┐
-│                  STEP 2 — ENRICH                             │
-│                      Epic EHR Lookup                         │
-│                                                              │
-│  Looks up the patient by health card number.                 │
-│  Returns existing records, open referrals, visit history.    │
-│  Also verifies that the referring provider is registered.    │
-└──────────────────────────┬──────────────────────────────────┘
-                           │  patient context
-                           ▼
-┌─────────────────────────────────────────────────────────────┐
-│                  STEP 3 — DECIDE                             │
-│                      Claude (AI)                             │
-│                                                              │
-│  Reviews the structured extraction + Epic context together   │
-│  with the team's service catalog (what it accepts, what it   │
-│  delegates, urgency criteria).  Returns a disposition with   │
-│  plain-language rationale and concrete action items.         │
-└────────────────┬─────────────────────┬───────────────────────┘
-                 │                     │
-    ┌────────────▼──────────┐ ┌────────▼─────────────┐
-    │  DO IT (Urgent)       │ │  DELETE               │
-    │  DO IT (Routine)      │ │  (duplicate, adult,   │
-    │  DELEGATE ──────────► │ │   out-of-scope, etc.) │
-    └───────────────────────┘ └──────────────────────┘
+```mermaid
+flowchart TD
+    A["📄 Incoming Referral\nfax · web form · email"]
+
+    A --> B["🤖 Step 1 — Extract\nClaude calls a typed tool to pull structured\nfields from the raw document.\nOCR artefacts and shorthand corrected automatically."]
+
+    B --> C["🏥 Step 2 — Enrich\nHealth card → Epic patient record + open referrals\nCPSO number → registered provider verification"]
+
+    C --> D["🤖 Step 3 — Decide\nClaude reviews extraction + Epic context\nagainst the team service catalog.\nReturns disposition · rationale · action items."]
+
+    D --> E{Disposition}
+
+    E -->|"Active safety risk"| F["🔴 DO IT — URGENT\nSchedule within 48 h"]
+    E -->|"In scope, no immediacy"| G["🟢 DO IT — ROUTINE\nAdd to waitlist"]
+    E -->|"Right concern, wrong team"| H["🟡 DELEGATE\nForward to correct service"]
+    E -->|"Duplicate / OOS / incomplete"| I["⚫ DELETE\nReturn to sender"]
 ```
 
 ### The Four Disposition Buckets
 
-| Decision | When to use | Example |
+| Decision | When | Example |
 |---|---|---|
-| **Do It — Urgent** | Active safety risk present | Self-harm disclosed, suicidal ideation |
+| **Do It — Urgent** | Active safety risk | Self-harm disclosed, suicidal ideation |
 | **Do It — Routine** | In-scope, no immediacy | New anxiety and depression assessment |
-| **Delegate** | Real concern, but wrong service | Adult patient → adult mental health |
-| **Delete** | Cannot / should not be processed | Duplicate, out of age range, incomplete |
+| **Delegate** | Real concern, wrong service | Adult patient → adult mental health |
+| **Delete** | Cannot/should not process | Duplicate, out of age range, incomplete |
 
 ---
 
-## Sample Referrals Included
+## A Better Approach to OCR
+
+Traditional pipelines process fax referrals in two steps: an OCR engine converts the image to text, then an LLM reads that text.
+
+**This demo skips the OCR engine entirely** — and in a production system you should too.
+
+Pass the fax image directly to Claude's vision API.  Because the model understands *what* it is reading (a medical referral form), it interprets ambiguous characters from context and produces cleaner structured output than any standalone OCR pipeline.  The current samples simulate this with deliberately noisy text; the AI corrects `l6yo → 16 y/o`, `O9/22/2OO9 → 2009-09-22`, and similar artefacts automatically.
+
+---
+
+## Sample Referrals
 
 Five realistic scenarios that exercise every decision path:
 
-| # | Source | Patient | Expected Result |
-|---|--------|---------|-----------------|
+| # | Source | Scenario | Expected |
+|---|--------|----------|---------|
 | 1 | Web form | 14-year-old, anxiety + depression | Do It — Routine |
-| 2 | Fax (with OCR noise) | 16-year-old, self-harm disclosed | Do It — Urgent |
+| 2 | Fax (OCR noise) | 16-year-old, self-harm disclosed | Do It — **Urgent** |
 | 3 | Email narrative | 28-year-old adult, PTSD | Delegate → adult MH services |
 | 4 | Web form | Duplicate submission | Delete — Duplicate |
-| 5 | Fax | 9-year-old, learning difficulty | Delegate → school board |
-
-Samples 2 and 5 deliberately include OCR artefacts (`'l'` instead of `'1'`, `'O'` instead of `'0'`) to show that the AI handles real-world fax quality gracefully.
+| 5 | Fax (OCR noise) | 9-year-old, learning difficulty | Delegate → school board |
 
 ---
 
@@ -86,12 +67,15 @@ Samples 2 and 5 deliberately include OCR artefacts (`'l'` instead of `'1'`, `'O'
 
 ```
 messy-referrals/
-├── demo.py                      ← Run this to see it all in action
+├── server.py                    ← Flask web server (SSE streaming)
+├── demo.py                      ← CLI version (terminal output)
 ├── requirements.txt
-├── .env.example                 ← Copy to .env and add your API key
+├── .env.example                 ← Copy to .env, add API key
+├── ui/
+│   └── index.html               ← Single-page web UI (Tailwind + vanilla JS)
 └── src/
-    ├── epic_store.py            ← Mock Epic EHR (patients, providers, service catalog)
-    ├── referral_samples.py      ← The five sample referral documents
+    ├── epic_store.py            ← Mock Epic EHR: patients, providers, service catalog
+    ├── referral_samples.py      ← Five sample referral documents
     └── referral_processor.py   ← AI pipeline: extract → enrich → decide
 ```
 
@@ -114,35 +98,49 @@ cp .env.example .env
 
 Get a key at <https://console.anthropic.com>.
 
-### 3. Run the demo
+### 3. Run the web UI
 
 ```bash
-# Process all five sample referrals
-python demo.py
-
-# Process only sample #2 (the urgent fax)
-python demo.py --sample 2
-
-# Disable colour if your terminal does not support ANSI codes
-python demo.py --no-color
+python server.py
+# Open http://localhost:5000
 ```
+
+Select a referral from the sidebar and watch each step complete live.  The action panel shows clickable `tel:` links for phone numbers and mock Epic workflow buttons appropriate to the disposition.
+
+### 4. Or run the CLI version
+
+```bash
+python demo.py               # All five samples
+python demo.py --sample 2    # Just the urgent fax
+```
+
+---
+
+## The Web UI
+
+The single-page interface at `ui/index.html` is served by Flask and uses:
+
+- **Tailwind CSS** (CDN) — styling with no build step
+- **Vanilla JS + EventSource** — streams pipeline steps as Server-Sent Events
+
+Each step transitions from *Waiting* → spinning *Running…* → ✓ *Done* as the server processes it.  The action panel that appears after Step 3 provides:
+
+- **`tel:` links** — call the patient or referring physician directly (populated from Epic or extracted data)
+- **Epic action buttons** — disposition-appropriate actions (Schedule Urgent, Add to Waitlist, Forward Referral, Archive) shown as they would appear in a real integration; marked *not connected* in the demo
 
 ---
 
 ## The Epic Integration (Mock)
 
-`src/epic_store.py` simulates the Epic EHR.  In a real deployment these two
-lookups would call **Epic's FHIR R4 API**:
+`src/epic_store.py` simulates Epic.  In a real deployment these lookups would call **Epic's FHIR R4 API**:
 
-| What we look up | Real Epic FHIR endpoint |
+| Lookup | FHIR endpoint |
 |---|---|
 | Patient by health card | `POST /Patient/$match` |
-| Referring provider | `GET /Practitioner?identifier=<cpso>` |
-| Existing open referrals | `GET /ServiceRequest?patient=<mrn>&status=active` |
+| Provider verification | `GET /Practitioner?identifier=<cpso>` |
+| Open referrals | `GET /ServiceRequest?patient=<mrn>&status=active` |
 
-The mock store contains four patients (one with an existing open referral, one
-not yet in Epic), four referring providers, and a service catalog that defines
-exactly what the team accepts, what it delegates, and how it grades urgency.
+The mock contains four patients (one with an existing open referral, one new to the system), four registered providers, and a service catalog that defines what the team accepts, what it delegates, and how urgency is graded.
 
 ---
 
@@ -150,26 +148,17 @@ exactly what the team accepts, what it delegates, and how it grades urgency.
 
 ### Step 1 — Structured Extraction
 
-Claude is given the raw referral text and asked to call a **tool**
-(`extract_referral_data`) whose schema defines the exact fields we need.
-Using tool use — rather than asking for free-text JSON — means:
-
-- The output is always typed and validated by the schema.
-- Claude knows it must populate every required field before returning.
-- Calling code can trust the structure without brittle string parsing.
+Claude is forced via `tool_choice` to call a typed `extract_referral_data` tool whose schema defines every field needed.  Tool use guarantees typed, structured output — no fragile regex parsing — and Claude knows it must populate required fields before returning.
 
 ### Step 3 — Disposition Reasoning
 
-Claude receives three inputs at once:
+Claude receives three inputs simultaneously:
 
-1. The structured extraction from Step 1
-2. The Epic patient record (or a "not found" note)
-3. The full service catalog (age range, in-scope list, out-of-scope list, urgency criteria, delegation targets)
+1. Structured fields from Step 1
+2. Epic patient and provider records (or *not found* notes) from Step 2
+3. The full service catalog injected into the system prompt
 
-The service catalog is injected directly into the system prompt so Claude acts
-as a knowledgeable triage coordinator rather than a generic assistant.  The
-disposition JSON schema (with `null`-able `delegate_to` and `duplicate_of`
-fields) keeps the output consistent across all five cases.
+This gives Claude the same information a triage coordinator would have, so it reasons as a domain expert rather than a generic assistant.
 
 ---
 
@@ -177,9 +166,8 @@ fields) keeps the output consistent across all five cases.
 
 | Extension | What to change |
 |---|---|
+| Real fax images | Pass image bytes directly to Claude's vision API in `extract_referral_data()` — no OCR step needed |
 | Real Epic | Replace `src/epic_store.py` with actual FHIR API calls |
-| Fax ingestion | Add an OCR step (e.g. AWS Textract, Azure Document Intelligence) before `process_referral()` |
-| Web form intake | POST a form submission directly to `process_referral()` |
-| Execute actions | Instead of printing action items, create the Epic `ServiceRequest`, send a task to the triage queue, or fire a notification |
-| Audit trail | Persist each `ReferralDecision` to a database for compliance review |
-| Streaming UI | Wrap `process_referral()` in a FastAPI endpoint and stream steps to a dashboard |
+| Live action buttons | Hook the Epic button `onclick` handlers to your Epic SMART-on-FHIR app |
+| Web form intake | POST submissions directly to the `/api/process/` endpoint |
+| Audit trail | Persist each SSE result payload to a database for compliance review |
